@@ -146,7 +146,7 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
 {
 var CHANNEL = 3610963, READ_KEY = 'I7DM5D15A9PSKQFR';  // read-only key: can't change data
 var URL = 'https://api.thingspeak.com/channels/' + CHANNEL + '/feeds.json?api_key=' + READ_KEY + '&results=400';
-var rows = [];  // [ms, t1, h1, t2, h2, V, %, avgT, avgH]
+var rows = [];  // [ms, t1, h1, t2, h2, V, %, avgT, avgH, charger 1/0/null]
 function $(id) { return document.getElementById(id); }
 function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function fmt(v, d) { return v == null ? '--' : v.toFixed(d); }
@@ -224,11 +224,13 @@ function setBattery(r) {
   $('bp').innerHTML = p + '<small>%</small>';
   $('arc').style.strokeDashoffset = 326.7 * (1 - p / 100);
   $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
-  $('alert').hidden = p >= 20;
-  var ch = charging();
-  $('src').textContent = ch ? 'Probably charging · voltage rising' : p < 20 ? 'Low, charge soon' : 'On battery';
+  var plugged = r[9] == null ? null : r[9] === 1;  // field 7 from the charger wire; null = older firmware
+  $('src').textContent = plugged ? 'Charging · charger plugged in' : plugged == null && charging() ? 'Probably charging · voltage rising'
+    : p < 20 ? 'Low, charge soon' : 'On battery';
+  $('alert').hidden = p >= 20 || plugged === true;
   $('ring').setAttribute('aria-label', 'Battery ' + p + ' percent, ' + v.toFixed(2) + ' volts');
   var d = drain();
+  if (plugged) { $('btr').textContent = 'charging'; $('bleft').textContent = 'Stays awake and sends every minute while charging'; return; }
   if (!d) { $('btr').textContent = 'measuring…'; $('bleft').textContent = 'Time left: after a few hours of readings'; return; }
   var h = Math.round(d.hrs);
   $('btr').textContent = Math.abs(d.dv) < 0.02 ? 'steady (' + h + ' h)' : (d.dv > 0 ? 'rising ' : 'falling ') + Math.abs(d.dv).toFixed(2) + ' V in ' + h + ' h';
@@ -268,7 +270,7 @@ function load() {
     .then(function (d) {
       rows = (d.feeds || []).map(function (f) {
         var t1 = num(f.field1), h1 = num(f.field2), t2 = num(f.field3), h2 = num(f.field4);
-        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), avg(t1, t2), avg(h1, h2)];
+        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), avg(t1, t2), avg(h1, h2), num(f.field7)];
       });
       if (!rows.length) { $('status').lastChild.textContent = 'No readings yet'; return; }
       render();
