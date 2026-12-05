@@ -48,6 +48,13 @@ h1 { font-size: 1.3rem; margin: 0; }
 .chip.lost { color: var(--bad); border-color: var(--bad); }
 .chip.lost i { background: var(--bad); }
 .note { font-size: 12px; color: var(--muted); }
+.comfort { font-weight: 600; font-size: 1.05rem; }
+.today { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.range { display: flex; gap: 8px; }
+.range button { font: 600 14px var(--mono); min-height: 44px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--fg); cursor: pointer; }
+.range button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.range button:focus-visible { outline: 3px solid var(--h); outline-offset: 2px; }
 
 .hero { flex-direction: row; align-items: center; gap: 18px; }
 .ring { width: 128px; height: 128px; flex: none; position: relative; }
@@ -87,6 +94,8 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
       <div class="big" id="at">--<small> °C</small></div>
       <div class="hum" id="ah">--<small> %RH</small></div>
     </div>
+    <div class="comfort" id="cf"></div>
+    <div class="today" id="td"></div>
     <div class="chips">
       <span class="chip" id="c1"><i></i>Sensor 1 · --</span>
       <span class="chip" id="c2"><i></i>Sensor 2 · --</span>
@@ -116,6 +125,10 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
     <div class="card"><div class="name">Readings</div><div class="v" id="count">--</div></div>
   </div>
 
+  <div class="range" role="group" aria-label="Chart range">
+    <button type="button" id="r24" aria-pressed="true">24 h</button>
+    <button type="button" id="r7" aria-pressed="false">7 days</button>
+  </div>
   <div class="card chart">
     <h2>Temperature · average <span id="tr">°C</span></h2>
     <canvas id="ct" role="img" aria-label="Average temperature chart"></canvas>
@@ -145,8 +158,9 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
 <script>
 {
 var CHANNEL = 3610963, READ_KEY = 'I7DM5D15A9PSKQFR';  // read-only key: can't change data
-var URL = 'https://api.thingspeak.com/channels/' + CHANNEL + '/feeds.json?api_key=' + READ_KEY + '&results=400';
+var URL = 'https://api.thingspeak.com/channels/' + CHANNEL + '/feeds.json?api_key=' + READ_KEY + '&days=7&results=8000';
 var rows = [];  // [ms, t1, h1, t2, h2, V, %, avgT, avgH, charger 1/0/null]
+var rangeMs = 864e5, off = { t: null, h: null };  // off: sensor 1 minus sensor 2, once stable
 function $(id) { return document.getElementById(id); }
 function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
 function fmt(v, d) { return v == null ? '--' : v.toFixed(d); }
@@ -169,8 +183,9 @@ function draw(cv, idx, col, rangeEl, unit, dec, minPad) {
   var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   var g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
-  var pts = rows.filter(function (r) { return r[idx] != null; });
-  if (pts.length < 2) { rangeEl.textContent = 'waiting for data'; return; }
+  var from = Date.now() - rangeMs;
+  var pts = rows.filter(function (r) { return r[idx] != null && r[0] >= from; });
+  if (pts.length < 2) { rangeEl.textContent = 'not enough data in this range'; return; }
   var vals = pts.map(function (r) { return r[idx]; });
   var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
   var pad = Math.max((hi - lo) * 0.15, minPad); lo -= pad; hi += pad;
@@ -201,7 +216,9 @@ function setChip(i, ok) {
 
 // measured drain over the loaded history; null until there are a few hours of it
 function drain() {
-  var pts = rows.filter(function (r) { return r[6] != null; });
+  var start = 0;
+  rows.forEach(function (r, i) { if (r[9] === 1) start = i + 1; });  // charging skews the drain
+  var pts = rows.slice(start).filter(function (r) { return r[6] != null; });
   if (pts.length < 3) return null;
   var a = pts[0], b = pts[pts.length - 1], hrs = (b[0] - a[0]) / 3.6e6;
   if (hrs < 3) return null;
@@ -256,7 +273,11 @@ function render() {
   $('at').innerHTML = fmt(r[7], 1) + '<small> °C</small>';
   $('ah').innerHTML = fmt(r[8], 1) + '<small> %RH</small>';
   setChip(1, ok1); setChip(2, ok2);
-  $('an').textContent = ok1 && ok2 ? 'Average of both sensors' : ok1 || ok2 ? 'Only sensor ' + (ok1 ? 1 : 2) + ' is reading, check the other one\'s wiring' : 'No sensor is reading';
+  var diff = off.t == null ? 'difference not stable yet' : 'sensor 1 reads ' + Math.abs(off.t).toFixed(1) + ' °C ' + (off.t >= 0 ? 'higher' : 'lower');
+  $('an').textContent = ok1 && ok2 ? 'Average of both sensors · ' + diff
+    : ok1 || ok2 ? 'Only sensor ' + (ok1 ? 1 : 2) + ' is reading' + (off.t == null ? '' : ' (corrected)') + ', check the other one\'s wiring' : 'No sensor is reading';
+  $('cf').textContent = comfort(r[7], r[8]);
+  $('td').textContent = today();
   setBattery(r);
   setStatus();
   draw($('ct'), 7, '--t', $('tr'), '°C', 1, 0.5);
@@ -264,14 +285,58 @@ function render() {
   draw($('cb'), 5, '--bt', $('br'), 'V', 2, 0.05);
 }
 
+// sensor 1 minus sensor 2 over the last 24 h; null unless it is steady (enough pairs, spread small, one sign)
+function offset(a, b, maxSpread) {
+  var from = Date.now() - 864e5, d = [];
+  rows.forEach(function (r) { if (r[0] >= from && r[a] != null && r[b] != null) d.push(r[a] - r[b]); });
+  if (d.length < 20) return null;
+  d.sort(function (x, y) { return x - y; });
+  var q1 = d[d.length >> 2], q2 = d[d.length >> 1], q3 = d[(3 * d.length) >> 2];
+  return q3 - q1 <= maxSpread && (q1 > 0) === (q3 > 0) ? q2 : null;
+}
+// average of both; with one sensor lost, shift it by half the offset so the average doesn't jump
+function merged(x1, x2, o) {
+  if (x1 != null && x2 != null) return (x1 + x2) / 2;
+  if (x1 != null) return x1 - (o || 0) / 2;
+  if (x2 != null) return x2 + (o || 0) / 2;
+  return null;
+}
+function comfort(t, h) {
+  if (t == null || h == null) return '';
+  var p = [];
+  if (t < 18) p.push('Cold'); else if (t > 26) p.push('Warm');
+  if (h < 30) p.push('too dry'); else if (h > 60) p.push('too humid');
+  if (!p.length) return 'Comfortable';
+  var txt = p.join(' · ');
+  return txt.charAt(0).toUpperCase() + txt.slice(1);
+}
+function today() {
+  var mid = new Date(); mid.setHours(0, 0, 0, 0);
+  var t = [], h = [];
+  rows.forEach(function (r) { if (r[0] >= mid.getTime()) { if (r[7] != null) t.push(r[7]); if (r[8] != null) h.push(r[8]); } });
+  if (!t.length) return '';
+  return 'Today ' + Math.min.apply(null, t).toFixed(1) + '–' + Math.max.apply(null, t).toFixed(1) + ' °C · '
+    + Math.min.apply(null, h).toFixed(0) + '–' + Math.max.apply(null, h).toFixed(0) + ' %RH';
+}
+function setRange(ms) {
+  rangeMs = ms;
+  $('r24').setAttribute('aria-pressed', ms === 864e5);
+  $('r7').setAttribute('aria-pressed', ms !== 864e5);
+  render();
+}
+$('r24').addEventListener('click', function () { setRange(864e5); });
+$('r7').addEventListener('click', function () { setRange(7 * 864e5); });
+
 function load() {
   fetch(URL, { cache: 'no-store' })
     .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
     .then(function (d) {
       rows = (d.feeds || []).map(function (f) {
         var t1 = num(f.field1), h1 = num(f.field2), t2 = num(f.field3), h2 = num(f.field4);
-        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), avg(t1, t2), avg(h1, h2), num(f.field7)];
+        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), null, null, num(f.field7)];
       });
+      off = { t: offset(1, 3, 0.4), h: offset(2, 4, 3) };
+      rows.forEach(function (r) { r[7] = merged(r[1], r[3], off.t); r[8] = merged(r[2], r[4], off.h); });
       if (!rows.length) { $('status').lastChild.textContent = 'No readings yet'; return; }
       render();
     })
