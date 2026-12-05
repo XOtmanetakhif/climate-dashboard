@@ -2,7 +2,7 @@
 
 Env: TS_READ_KEY, NTFY_TOPIC. State (what was already reported) lives in state.json.
 """
-import json, os, statistics, sys, time, urllib.request
+import json, os, sys, time, urllib.request
 from datetime import datetime
 
 CHANNEL = 3610963
@@ -18,10 +18,9 @@ def problems(feeds, now):
     if not feeds:
         return {"offline": "No readings at all"}
     times = [datetime.fromisoformat(f["created_at"].replace("Z", "+00:00")).timestamp() for f in feeds]
-    gaps = [b - a for a, b in zip(times, times[1:])] or [3600]
     age = now - times[-1]
     p = {}
-    if age > max(2.5 * statistics.median(gaps), 1800):
+    if age > 2.5 * (60 if feeds[-1].get("field7") == "1" else 3600):  # charger: every min, battery: every hour
         p["offline"] = "No reading for %d min, the box may be off or out of Wi-Fi" % (age // 60)
     f = feeds[-1]
     t1, h1, t2, h2 = (num(f.get("field%d" % i)) for i in (1, 2, 3, 4))
@@ -79,6 +78,7 @@ if __name__ == "__main__":
         ok = [mk(i) for i in range(5)]
         assert problems(ok, t0 + 4 * 3600 + 60) == {}
         assert "offline" in problems(ok, t0 + 8 * 3600)
+        assert "offline" in problems(ok[:-1] + [mk(4, field7="1")], t0 + 4 * 3600 + 300)
         assert set(problems(ok[:-1] + [mk(4, field3=None, field6="15")], t0 + 4 * 3600)) == {"lost2", "battery"}
         assert "battery" not in problems(ok[:-1] + [mk(4, field6="15", field7="1")], t0 + 4 * 3600)
         assert set(problems(ok[:-1] + [mk(4, field1="31", field3="32", field2="75", field4="72")], t0 + 4 * 3600)) == {"hot", "humid"}

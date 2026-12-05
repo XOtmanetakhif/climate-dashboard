@@ -259,7 +259,7 @@ function setBattery(r) {
 function setStatus() {
   if (!rows.length) return;
   var last = rows[rows.length - 1][0], age = Date.now() - last, iv = interval();
-  var on = age < Math.max(2.5 * (iv || 0), 120000);  // missed about two wake-ups = offline
+  var on = age < 2.5 * (rows[rows.length - 1][9] === 1 ? 60000 : 3600000);  // charger: every min, battery: every hour; ~2 missed = offline
   $('status').className = 'status' + (on ? ' live' : '');
   $('status').lastChild.textContent = on ? 'Online' : 'Offline';
   $('last').textContent = ago(age) + ' ago';
