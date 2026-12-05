@@ -1,0 +1,278 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1513">
+<meta name="robots" content="noindex">
+<title>Climate</title>
+<style>
+:root {
+  --bg: #f4f6f5; --surface: #ffffff; --fg: #16201c; --muted: #5a6862; --line: #d6dfdb;
+  --t: #d98a00; --h: #1f6fd1; --bt: #0b7a5c; --ok: #0b7a5c; --warn: #b86e00; --bad: #c0392b;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0e1513; --surface: #151f1c; --fg: #e3ece8; --muted: #93a39c; --line: #2a3733;
+          --t: #f2a83a; --h: #5aa2ff; --bt: #3fc79b; --ok: #3fc79b; --warn: #f0a24f; --bad: #ff6b5e; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; }
+.wrap { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left)); }
+header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+h1 { font-size: 1.3rem; margin: 0; }
+.status { font: 600 13px var(--mono); padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bad); color: var(--bad);
+  display: flex; align-items: center; gap: 6px; }
+.status i { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); }
+.status.live { border-color: var(--ok); color: var(--ok); }
+.status.live i { background: var(--ok); }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px;
+  display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.name { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.big { font: 600 2.1rem/1.1 var(--mono); font-variant-numeric: tabular-nums; }
+.big small { font-size: 1rem; font-weight: 400; color: var(--muted); }
+.hum { font: 500 1.1rem var(--mono); font-variant-numeric: tabular-nums; }
+.hum small { color: var(--muted); font-weight: 400; }
+.alert { background: var(--bad); color: var(--bg); border-radius: 12px; padding: 10px 14px; font-weight: 600; }
+.alert[hidden] { display: none; }
+
+.climate { gap: 8px; }
+.climate .row { display: flex; align-items: baseline; gap: 22px; flex-wrap: wrap; }
+.climate .big { font-size: 2.8rem; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font: 12px var(--mono); padding: 4px 10px;
+  border-radius: 999px; border: 1px solid var(--line); }
+.chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.chip.lost { color: var(--bad); border-color: var(--bad); }
+.chip.lost i { background: var(--bad); }
+.note { font-size: 12px; color: var(--muted); }
+
+.hero { flex-direction: row; align-items: center; gap: 18px; }
+.ring { width: 128px; height: 128px; flex: none; position: relative; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring .track { stroke: var(--line); }
+.ring .arc { stroke: var(--ok); stroke-linecap: round; transition: stroke-dashoffset .5s; }
+.ring .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring .mid .big { font-size: 1.9rem; }
+.facts { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.src { font-weight: 600; font-size: 1.05rem; }
+.fact { font: 13px var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.fact b { color: var(--fg); font-weight: 600; }
+.spec { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 6px 0 0; font-size: 13px; }
+.spec dt { color: var(--muted); }
+.spec dd { margin: 0; font: 13px var(--mono); }
+
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.stats .v { font: 600 1rem var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.chart h2 { font-size: 14px; margin: 0; display: flex; justify-content: space-between; gap: 8px; }
+.chart h2 span { font-weight: 400; color: var(--muted); font-size: 12px; }
+canvas { width: 100%; height: 170px; display: block; }
+footer { color: var(--muted); font-size: 12px; text-align: center; }
+@media (max-width: 380px) { .hero { flex-direction: column; align-items: flex-start; } }
+@media (prefers-reduced-motion: reduce) { .ring .arc { transition: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Climate</h1>
+    <div class="status" id="status" role="status"><i></i><span>Loading…</span></div>
+  </header>
+
+  <div class="card climate" aria-live="polite">
+    <div class="name">Room · average</div>
+    <div class="row">
+      <div class="big" id="at">--<small> °C</small></div>
+      <div class="hum" id="ah">--<small> %RH</small></div>
+    </div>
+    <div class="chips">
+      <span class="chip" id="c1"><i></i>Sensor 1 · --</span>
+      <span class="chip" id="c2"><i></i>Sensor 2 · --</span>
+    </div>
+    <div class="note" id="an"></div>
+  </div>
+
+  <div class="alert" id="alert" role="alert" hidden>Battery low: plug USB‑C into the charger</div>
+
+  <div class="card hero">
+    <div class="ring" role="img" id="ring" aria-label="Battery level">
+      <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="12"/>
+        <circle class="arc" id="arc" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>
+      <div class="mid"><div class="big" id="bp">--</div><div class="name">Battery</div></div>
+    </div>
+    <div class="facts">
+      <div class="src" id="src">Waiting for data</div>
+      <div class="fact">Voltage <b id="bv">--</b></div>
+      <div class="fact">Trend <b id="btr">--</b></div>
+      <div class="fact" id="bleft"></div>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="card"><div class="name">Last reading</div><div class="v" id="last">--</div></div>
+    <div class="card"><div class="name">Every</div><div class="v" id="every">--</div></div>
+    <div class="card"><div class="name">Readings</div><div class="v" id="count">--</div></div>
+  </div>
+
+  <div class="card chart">
+    <h2>Temperature · average <span id="tr">°C</span></h2>
+    <canvas id="ct" role="img" aria-label="Average temperature chart"></canvas>
+  </div>
+  <div class="card chart">
+    <h2>Humidity · average <span id="hr">%RH</span></h2>
+    <canvas id="ch" role="img" aria-label="Average humidity chart"></canvas>
+  </div>
+  <div class="card chart">
+    <h2>Battery voltage <span id="br">V</span></h2>
+    <canvas id="cb" role="img" aria-label="Battery voltage chart"></canvas>
+  </div>
+
+  <div class="card">
+    <div class="name">Battery details</div>
+    <dl class="spec">
+      <dt>Cell</dt><dd>18650 · 1500 mAh</dd>
+      <dt>Full</dt><dd>4.20 V</dd>
+      <dt>Charge soon</dt><dd>below 3.60 V (20 %)</dd>
+      <dt>Charging</dt><dd>USB‑C into the charger, ≈ 1.5–2 h. Not into the C3.</dd>
+    </dl>
+  </div>
+
+  <footer>From ThingSpeak · refreshes every 30 s · the sensor box sleeps between readings</footer>
+</div>
+
+<script>
+{
+var CHANNEL = 3610963, READ_KEY = 'I7DM5D15A9PSKQFR';  // read-only key: can't change data
+var URL = 'https://api.thingspeak.com/channels/' + CHANNEL + '/feeds.json?api_key=' + READ_KEY + '&results=400';
+var rows = [];  // [ms, t1, h1, t2, h2, V, %, avgT, avgH]
+function $(id) { return document.getElementById(id); }
+function css(v) { return getComputedStyle(document.documentElement).getPropertyValue(v).trim(); }
+function fmt(v, d) { return v == null ? '--' : v.toFixed(d); }
+function num(s) { return s == null || s === '' ? null : +s; }
+function avg(a, b) { return a == null ? b : b == null ? a : (a + b) / 2; }
+function ago(ms) {
+  var s = Math.round(ms / 1000);
+  return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d';
+}
+
+// median gap between the last readings = the box's wake interval
+function interval() {
+  var g = [];
+  for (var i = Math.max(1, rows.length - 10); i < rows.length; i++) g.push(rows[i][0] - rows[i - 1][0]);
+  g.sort(function (a, b) { return a - b; });
+  return g.length ? g[g.length >> 1] : null;
+}
+
+function draw(cv, idx, col, rangeEl, unit, dec, minPad) {
+  var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  var g = cv.getContext('2d'); g.scale(dpr, dpr); g.clearRect(0, 0, W, H);
+  var pts = rows.filter(function (r) { return r[idx] != null; });
+  if (pts.length < 2) { rangeEl.textContent = 'waiting for data'; return; }
+  var vals = pts.map(function (r) { return r[idx]; });
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  var pad = Math.max((hi - lo) * 0.15, minPad); lo -= pad; hi += pad;
+  var L = 40, R = 8, T = 8, B = 20, pw = W - L - R, ph = H - T - B;
+  var t0 = pts[0][0], t1 = pts[pts.length - 1][0], span = Math.max(t1 - t0, 1);
+  function X(t) { return L + (t - t0) / span * pw; }
+  function Y(v) { return T + (hi - v) / (hi - lo) * ph; }
+  g.font = '11px ' + css('--mono'); g.fillStyle = css('--muted'); g.strokeStyle = css('--line'); g.lineWidth = 1;
+  for (var k = 0; k <= 3; k++) {
+    var v = lo + (hi - lo) * k / 3, y = Y(v);
+    g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
+    g.fillText(v.toFixed(dec), 2, y + 4);
+  }
+  g.fillText(ago(Date.now() - t0) + ' ago', L, H - 4);
+  var nowTxt = ago(Date.now() - t1) + ' ago';
+  g.fillText(nowTxt, W - R - g.measureText(nowTxt).width, H - 4);
+  g.strokeStyle = css(col); g.lineWidth = 2.2; g.lineJoin = 'round'; g.beginPath();
+  pts.forEach(function (r, i) { var x = X(r[0]), y = Y(r[idx]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
+  g.stroke();
+  var lp = pts[pts.length - 1]; g.fillStyle = css(col); g.beginPath(); g.arc(X(lp[0]), Y(lp[idx]), 3.5, 0, 7); g.fill();
+  rangeEl.textContent = Math.min.apply(null, vals).toFixed(dec) + ' – ' + Math.max.apply(null, vals).toFixed(dec) + ' ' + unit;
+}
+
+function setChip(i, ok) {
+  $('c' + i).className = 'chip' + (ok ? '' : ' lost');
+  $('c' + i).lastChild.textContent = 'Sensor ' + i + ' · ' + (ok ? 'live' : 'lost');
+}
+
+// measured drain over the loaded history; null until there are a few hours of it
+function drain() {
+  var pts = rows.filter(function (r) { return r[6] != null; });
+  if (pts.length < 3) return null;
+  var a = pts[0], b = pts[pts.length - 1], hrs = (b[0] - a[0]) / 3.6e6;
+  if (hrs < 3) return null;
+  return { hrs: hrs, dv: b[5] - a[5], pctPerH: (a[6] - b[6]) / hrs };
+}
+
+function setBattery(r) {
+  var v = r[5], p = r[6];
+  if (v == null || p == null) return;
+  $('bv').textContent = v.toFixed(2) + ' V';
+  $('bp').innerHTML = p + '<small>%</small>';
+  $('arc').style.strokeDashoffset = 326.7 * (1 - p / 100);
+  $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
+  $('alert').hidden = p >= 20;
+  $('src').textContent = p < 20 ? 'Low, charge soon' : 'On battery';
+  $('ring').setAttribute('aria-label', 'Battery ' + p + ' percent, ' + v.toFixed(2) + ' volts');
+  var d = drain();
+  if (!d) { $('btr').textContent = 'measuring…'; $('bleft').textContent = 'Time left: after a few hours of readings'; return; }
+  var h = Math.round(d.hrs);
+  $('btr').textContent = Math.abs(d.dv) < 0.02 ? 'steady (' + h + ' h)' : (d.dv > 0 ? 'rising ' : 'falling ') + Math.abs(d.dv).toFixed(2) + ' V in ' + h + ' h';
+  if (d.pctPerH <= 0.05) { $('bleft').textContent = 'Time left: not dropping yet'; return; }
+  var left = p / d.pctPerH;
+  $('bleft').innerHTML = 'Time left <b>≈ ' + (left >= 48 ? Math.round(left / 24) + ' days' : Math.round(left) + ' h') + '</b> (from the last ' + h + ' h)';
+}
+
+function setStatus() {
+  if (!rows.length) return;
+  var last = rows[rows.length - 1][0], age = Date.now() - last, iv = interval();
+  var on = age < Math.max(2.5 * (iv || 0), 120000);  // missed about two wake-ups = offline
+  $('status').className = 'status' + (on ? ' live' : '');
+  $('status').lastChild.textContent = on ? 'Online' : 'Offline';
+  $('last').textContent = ago(age) + ' ago';
+  $('every').textContent = iv ? ago(iv) : '--';
+  $('count').textContent = rows.length;
+}
+
+function render() {
+  if (!rows.length) return;
+  var r = rows[rows.length - 1], ok1 = r[1] != null, ok2 = r[3] != null;
+  $('at').innerHTML = fmt(r[7], 1) + '<small> °C</small>';
+  $('ah').innerHTML = fmt(r[8], 1) + '<small> %RH</small>';
+  setChip(1, ok1); setChip(2, ok2);
+  $('an').textContent = ok1 && ok2 ? 'Average of both sensors' : ok1 || ok2 ? 'Only sensor ' + (ok1 ? 1 : 2) + ' is reading, check the other one\'s wiring' : 'No sensor is reading';
+  setBattery(r);
+  setStatus();
+  draw($('ct'), 7, '--t', $('tr'), '°C', 1, 0.5);
+  draw($('ch'), 8, '--h', $('hr'), '%RH', 1, 0.5);
+  draw($('cb'), 5, '--bt', $('br'), 'V', 2, 0.05);
+}
+
+function load() {
+  fetch(URL, { cache: 'no-store' })
+    .then(function (res) { if (!res.ok) throw new Error(res.status); return res.json(); })
+    .then(function (d) {
+      rows = (d.feeds || []).map(function (f) {
+        var t1 = num(f.field1), h1 = num(f.field2), t2 = num(f.field3), h2 = num(f.field4);
+        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), avg(t1, t2), avg(h1, h2)];
+      });
+      if (!rows.length) { $('status').lastChild.textContent = 'No readings yet'; return; }
+      render();
+    })
+    .catch(function () {
+      $('status').className = 'status';
+      $('status').lastChild.textContent = 'Can\'t reach ThingSpeak';
+    })
+    .then(function () { setTimeout(load, 30000); });
+}
+setInterval(setStatus, 5000);
+window.addEventListener('resize', render);
+load();
+}
+</script>
+</body>
+</html>
