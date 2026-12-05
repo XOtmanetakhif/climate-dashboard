@@ -208,6 +208,15 @@ function drain() {
   return { hrs: hrs, dv: b[5] - a[5], pctPerH: (a[6] - b[6]) / hrs };
 }
 
+// no charge wire yet: guess from the voltage. Rising 0.03 V+ vs ~20 min ago (or the previous reading) = charging
+function charging() {
+  var pts = rows.filter(function (r) { return r[5] != null; });
+  if (pts.length < 2) return false;
+  var last = pts[pts.length - 1], ref = pts[pts.length - 2];
+  for (var i = pts.length - 2; i >= 0 && last[0] - pts[i][0] <= 20 * 60000; i--) ref = pts[i];
+  return last[5] - ref[5] >= 0.03;
+}
+
 function setBattery(r) {
   var v = r[5], p = r[6];
   if (v == null || p == null) return;
@@ -216,7 +225,8 @@ function setBattery(r) {
   $('arc').style.strokeDashoffset = 326.7 * (1 - p / 100);
   $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
   $('alert').hidden = p >= 20;
-  $('src').textContent = p < 20 ? 'Low, charge soon' : 'On battery';
+  var ch = charging();
+  $('src').textContent = ch ? 'Probably charging · voltage rising' : p < 20 ? 'Low, charge soon' : 'On battery';
   $('ring').setAttribute('aria-label', 'Battery ' + p + ' percent, ' + v.toFixed(2) + ' volts');
   var d = drain();
   if (!d) { $('btr').textContent = 'measuring…'; $('bleft').textContent = 'Time left: after a few hours of readings'; return; }
