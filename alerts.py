@@ -20,7 +20,7 @@ def problems(feeds, now):
     times = [datetime.fromisoformat(f["created_at"].replace("Z", "+00:00")).timestamp() for f in feeds]
     age = now - times[-1]
     p = {}
-    if age > 2.5 * (60 if feeds[-1].get("field7") == "1" or feeds[-1].get("field8") == "0" else 3600):  # charger or always awake: every min; deep sleep: every hour
+    if age > 2.5 * (60 if feeds[-1].get("field7") == "1" or feeds[-1].get("field8") == "0" else 1800):  # charger or always awake: every min; deep sleep: every 30 min
         p["offline"] = "No reading for %d min, the box may be off or out of Wi-Fi" % (age // 60)
     f = feeds[-1]
     t1, h1, t2, h2 = (num(f.get("field%d" % i)) for i in (1, 2, 3, 4))

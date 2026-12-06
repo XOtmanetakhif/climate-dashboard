@@ -243,8 +243,8 @@ function setBattery(r) {
   $('alert').hidden = p >= 20 || plugged === true;
   $('ring').setAttribute('aria-label', 'Battery ' + p + ' percent, ' + v.toFixed(2) + ' volts');
   var d = drain();
-  // full-battery life by mode (field 8): deep sleep 1 h ≈ 5 months, always awake ≈ 1.5 days. Recharge at 20 %
-  var lifeH = r[10] === 1 ? 3600 : 36, est = Math.max(0, (full ? 100 : p) - 20) / 100 * lifeH;
+  // full-battery life by mode (field 8): deep sleep 30 min ≈ 3 months, always awake ≈ 1.5 days. Recharge at 20 %
+  var lifeH = r[10] === 1 ? 2200 : 36, est = Math.max(0, (full ? 100 : p) - 20) / 100 * lifeH;
   var mode = r[10] == null ? '' : r[10] === 1 ? ', deep sleep' : ', always awake';
   if (plugged) {
     $('btr').textContent = 'charging';
@@ -264,7 +264,7 @@ function setBattery(r) {
 function setStatus() {
   if (!rows.length) return;
   var last = rows[rows.length - 1][0], age = Date.now() - last;
-  var r = rows[rows.length - 1], iv = r[9] === 1 || r[10] === 0 ? 60000 : 3600000;  // charger or always awake: every min; deep sleep: every hour
+  var r = rows[rows.length - 1], iv = r[9] === 1 || r[10] === 0 ? 60000 : 1800000;  // charger or always awake: every min; deep sleep: every 30 min
   var on = age < 2.5 * iv;  // ~2 missed = offline
   $('status').className = 'status' + (on ? ' live' : '');
   $('status').lastChild.textContent = on ? 'Online' : 'Offline';
