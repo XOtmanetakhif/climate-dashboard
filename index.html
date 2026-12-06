@@ -230,10 +230,12 @@ function setBattery(r) {
   var v = r[5], p = r[6];
   if (v == null || p == null) return;
   $('bv').textContent = v.toFixed(2) + ' V';
-  $('bp').innerHTML = p + '<small>%</small>';
-  $('arc').style.strokeDashoffset = 326.7 * (1 - p / 100);
-  $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
   var plugged = r[9] == null ? null : r[9] === 1;  // field 7 from the charger wire; null = older firmware
+  var full = plugged && p >= 95;
+  // on the charger the % bounces with the charger's top-up cycle: show the state instead
+  $('bp').innerHTML = full ? 'Full' : plugged ? '<span style="font-size:1.05rem">Charging</span>' : p + '<small>%</small>';
+  $('arc').style.strokeDashoffset = 326.7 * (1 - (full ? 100 : p) / 100);
+  $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
   $('src').textContent = plugged ? 'Charging · charger plugged in' : plugged == null && charging() ? 'Probably charging · voltage rising'
     : p < 20 ? 'Low, charge soon' : 'On battery';
   $('alert').hidden = p >= 20 || plugged === true;
