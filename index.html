@@ -109,7 +109,7 @@ footer { color: var(--muted); font-size: 12px; text-align: center; }
     <div class="ring" role="img" id="ring" aria-label="Battery level">
       <svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="52" fill="none" stroke-width="12"/>
         <circle class="arc" id="arc" cx="60" cy="60" r="52" fill="none" stroke-width="12" stroke-dasharray="326.7" stroke-dashoffset="326.7"/></svg>
-      <div class="mid"><div class="big" id="bp">--</div><div class="name">Battery</div></div>
+      <div class="mid"><div class="big" id="bp">--</div><div class="name" id="bstate">Battery</div></div>
     </div>
     <div class="facts">
       <div class="src" id="src">Waiting for data</div>
@@ -206,6 +206,8 @@ function setChip(i, ok) {
   $('c' + i).lastChild.textContent = 'Sensor ' + i + ' · ' + (ok ? 'live' : 'lost');
 }
 
+function dur(h) { return h >= 48 ? Math.round(h / 24) + ' days' : Math.round(h) + ' h'; }
+
 // measured drain over the loaded history; null until there are a few hours of it
 function drain() {
   var start = 0;
@@ -231,9 +233,9 @@ function setBattery(r) {
   if (v == null || p == null) return;
   $('bv').textContent = v.toFixed(2) + ' V';
   var plugged = r[9] == null ? null : r[9] === 1;  // field 7 from the charger wire; null = older firmware
-  var full = plugged && p >= 95;
-  // on the charger the % bounces with the charger's top-up cycle: show the state instead
-  $('bp').innerHTML = full ? 'Full' : plugged ? '<span style="font-size:1.05rem">Charging</span>' : p + '<small>%</small>';
+  var full = plugged && p >= 95;  // on the charger the % bounces with the charger's top-up cycle
+  $('bp').innerHTML = (full ? 100 : p) + '<small>%</small>';
+  $('bstate').textContent = full ? 'Full' : plugged ? 'Charging' : 'Battery';
   $('arc').style.strokeDashoffset = 326.7 * (1 - (full ? 100 : p) / 100);
   $('arc').style.stroke = p < 20 ? 'var(--bad)' : p < 40 ? 'var(--warn)' : 'var(--ok)';
   $('src').textContent = plugged ? 'Charging · charger plugged in' : plugged == null && charging() ? 'Probably charging · voltage rising'
@@ -241,19 +243,28 @@ function setBattery(r) {
   $('alert').hidden = p >= 20 || plugged === true;
   $('ring').setAttribute('aria-label', 'Battery ' + p + ' percent, ' + v.toFixed(2) + ' volts');
   var d = drain();
-  if (plugged) { $('btr').textContent = 'charging'; $('bleft').textContent = 'Stays awake and sends every minute while charging'; return; }
-  if (!d) { $('btr').textContent = 'measuring…'; $('bleft').textContent = 'Time left: after a few hours of readings'; return; }
+  // full-battery life by mode (field 8): deep sleep 1 h ≈ 5 months, always awake ≈ 1.5 days. Recharge at 20 %
+  var lifeH = r[10] === 1 ? 3600 : 36, est = Math.max(0, (full ? 100 : p) - 20) / 100 * lifeH;
+  var mode = r[10] == null ? '' : r[10] === 1 ? ', deep sleep' : ', always awake';
+  if (plugged) {
+    $('btr').textContent = 'charging';
+    $('bleft').innerHTML = 'Next charge <b>≈ ' + dur(est) + '</b> after you unplug (estimate' + mode + ')';
+    return;
+  }
+  if (!d || d.pctPerH <= 0.05) {
+    $('btr').textContent = d ? 'not dropping yet' : 'measuring…';
+    $('bleft').innerHTML = 'Next charge in <b>≈ ' + dur(est) + '</b> (estimate' + mode + ')';
+    return;
+  }
   var h = Math.round(d.hrs);
   $('btr').textContent = Math.abs(d.dv) < 0.02 ? 'steady (' + h + ' h)' : (d.dv > 0 ? 'rising ' : 'falling ') + Math.abs(d.dv).toFixed(2) + ' V in ' + h + ' h';
-  if (d.pctPerH <= 0.05) { $('bleft').textContent = 'Time left: not dropping yet'; return; }
-  var left = p / d.pctPerH;
-  $('bleft').innerHTML = 'Time left <b>≈ ' + (left >= 48 ? Math.round(left / 24) + ' days' : Math.round(left) + ' h') + '</b> (from the last ' + h + ' h)';
+  $('bleft').innerHTML = 'Next charge in <b>≈ ' + dur(Math.max(0, p - 20) / d.pctPerH) + '</b> (measured over the last ' + h + ' h)';
 }
 
 function setStatus() {
   if (!rows.length) return;
   var last = rows[rows.length - 1][0], age = Date.now() - last;
-  var iv = rows[rows.length - 1][9] === 1 ? 60000 : 3600000;  // charger: every min, battery: every hour (deep sleep)
+  var r = rows[rows.length - 1], iv = r[9] === 1 || r[10] === 0 ? 60000 : 3600000;  // charger or always awake: every min; deep sleep: every hour
   var on = age < 2.5 * iv;  // ~2 missed = offline
   $('status').className = 'status' + (on ? ' live' : '');
   $('status').lastChild.textContent = on ? 'Online' : 'Offline';
@@ -328,7 +339,7 @@ function load() {
     .then(function (d) {
       rows = (d.feeds || []).map(function (f) {
         var t1 = num(f.field1), h1 = num(f.field2), t2 = num(f.field3), h2 = num(f.field4);
-        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), null, null, num(f.field7)];
+        return [Date.parse(f.created_at), t1, h1, t2, h2, num(f.field5), num(f.field6), null, null, num(f.field7), num(f.field8)];
       });
       off = { t: offset(1, 3, 0.4), h: offset(2, 4, 3) };
       rows.forEach(function (r) { r[7] = merged(r[1], r[3], off.t); r[8] = merged(r[2], r[4], off.h); });
