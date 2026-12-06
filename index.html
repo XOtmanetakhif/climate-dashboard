@@ -171,6 +171,11 @@ function ago(ms) {
   return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d';
 }
 
+function when(ms) {  // 18:30 today, else Sat 6 Dec 18:30
+  var d = new Date(ms), t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? t : d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + ' ' + t;
+}
+
 function draw(cv, idx, col, rangeEl, unit, dec, minPad) {
   var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
@@ -191,8 +196,8 @@ function draw(cv, idx, col, rangeEl, unit, dec, minPad) {
     g.beginPath(); g.moveTo(L, y); g.lineTo(W - R, y); g.stroke();
     g.fillText(v.toFixed(dec), 2, y + 4);
   }
-  g.fillText(ago(Date.now() - t0) + ' ago', L, H - 4);
-  var nowTxt = ago(Date.now() - t1) + ' ago';
+  g.fillText(when(t0), L, H - 4);
+  var nowTxt = when(t1);
   g.fillText(nowTxt, W - R - g.measureText(nowTxt).width, H - 4);
   g.strokeStyle = css(col); g.lineWidth = 2.2; g.lineJoin = 'round'; g.beginPath();
   pts.forEach(function (r, i) { var x = X(r[0]), y = Y(r[idx]); if (i) g.lineTo(x, y); else g.moveTo(x, y); });
@@ -268,7 +273,7 @@ function setStatus() {
   var on = age < 2.5 * iv;  // ~2 missed = offline
   $('status').className = 'status' + (on ? ' live' : '');
   $('status').lastChild.textContent = on ? 'Online' : 'Offline';
-  $('last').textContent = ago(age) + ' ago';
+  $('last').innerHTML = when(last) + ' <small>(' + ago(age) + ' ago)</small>';
   $('every').textContent = iv ? ago(iv) : '--';
   $('count').textContent = rows.length;
 }
