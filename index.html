@@ -171,14 +171,6 @@ function ago(ms) {
   return s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? Math.round(s / 3600) + ' h' : Math.round(s / 86400) + ' d';
 }
 
-// median gap between the last readings = the box's wake interval
-function interval() {
-  var g = [];
-  for (var i = Math.max(1, rows.length - 10); i < rows.length; i++) g.push(rows[i][0] - rows[i - 1][0]);
-  g.sort(function (a, b) { return a - b; });
-  return g.length ? g[g.length >> 1] : null;
-}
-
 function draw(cv, idx, col, rangeEl, unit, dec, minPad) {
   var dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
   cv.width = W * dpr; cv.height = H * dpr;
@@ -258,8 +250,9 @@ function setBattery(r) {
 
 function setStatus() {
   if (!rows.length) return;
-  var last = rows[rows.length - 1][0], age = Date.now() - last, iv = interval();
-  var on = age < 2.5 * (rows[rows.length - 1][9] === 1 ? 60000 : 3600000);  // charger: every min, battery: every hour; ~2 missed = offline
+  var last = rows[rows.length - 1][0], age = Date.now() - last;
+  var iv = rows[rows.length - 1][9] === 1 ? 60000 : 3600000;  // charger: every min, battery: every hour (deep sleep)
+  var on = age < 2.5 * iv;  // ~2 missed = offline
   $('status').className = 'status' + (on ? ' live' : '');
   $('status').lastChild.textContent = on ? 'Online' : 'Offline';
   $('last').textContent = ago(age) + ' ago';
